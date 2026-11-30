@@ -1,0 +1,384 @@
+/**
+ * ==============================================================================
+ * DỰ ÁN: SKIPLI SALES INTERNAL CRM
+ * FILE: frontend/src/pages/SalesWorkspacePage.tsx
+ * PHÂN LOẠI: PAGE COMPONENT (SALES DASHBOARD - DỮ LIỆU THẬT 100%)
+ * VAI TRÒ: Nhịp Gọi Hằng Ngày, Phân Bổ Lead Cá Nhân & Hàng Đợi Gọi Ưu Tiên
+ * ==============================================================================
+ */
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ComposedChart,
+  BarChart,
+  Bar,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Cell,
+} from 'recharts';
+import {
+  Loader2,
+  UserCheck,
+  ArrowRight,
+  Pencil,
+  Phone,
+} from 'lucide-react';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  ChartLegend,
+  ChartLegendContent,
+  type ChartConfig,
+} from '@/components/ui/chart';
+import { getLocalDateString } from '@/lib/utils';
+import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
+import { leadApi, extractApiErrorMessage } from '../services/lead.api';
+import {
+  DashboardPeriod,
+  Lead,
+  LEAD_STATUS_CONFIG,
+  SalesDashboardResponse,
+} from '../types/lead.types';
+import { LeadPowerWorkspace } from '../components/lead/LeadPowerWorkspace';
+import { PageHeader } from '../components/layout/AppShell';
+import { KpiMetricCard, PeriodFilterBar } from '../components/common/KpiMetricCard';
+
+const STATUS_BAR_COLORS: Record<string, string> = {
+  NEW: '#0284c7',
+  CALLING: '#0ea5e9',
+  LOW_INTERESTED: '#f59e0b',
+  HIGH_INTERESTED: '#6366f1',
+  HOT_LEAD: '#e11d48',
+};
+
+const rhythmChartConfig: ChartConfig = {
+  calls: { label: 'Cuộc gọi', color: '#0284c7' },
+  hotOrWon: { label: 'Lên Hot / Won', color: '#10b981' },
+};
+
+const statusChartConfig: ChartConfig = {
+  count: { label: 'Số Lead', color: '#0284c7' },
+};
+
+export const SalesWorkspacePage: React.FC = () => {
+  const { user } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const today = getLocalDateString();
+
+  const [period, setPeriod] = useState<DashboardPeriod>('7d');
+  const [data, setData] = useState<SalesDashboardResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+
+  const loadDashboard = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const res = await leadApi.getSalesDashboard(period, today);
+      setData(res);
+    } catch (err: any) {
+      toast.error(extractApiErrorMessage(err, 'Không tải được dữ liệu Dashboard cá nhân!'));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [period, today]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  return (
+    <div className="flex-1 flex flex-col min-w-0">
+      <PageHeader
+        breadcrumbs={['Bàn Làm Việc', 'Dashboard Cá Nhân']}
+        title="Nhịp Gọi & Mục Tiêu Hôm Nay"
+        subtitle="Ưu tiên xử lý các lịch hẹn quá hạn và danh sách gọi mới trong ngày"
+        actions={
+          <>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#071E3D]/5 border border-[#071E3D]/15 text-xs text-[#071E3D] font-mono font-bold">
+              <UserCheck className="w-3.5 h-3.5 text-sky-600" />
+              <span>Prefix: {user?.salesPrefix || '--'}</span>
+            </div>
+
+            <PeriodFilterBar
+              period={period}
+              onPeriodChange={setPeriod}
+              onRefresh={loadDashboard}
+              isLoading={isLoading}
+            />
+          </>
+        }
+      />
+
+      {/* MAIN */}
+      <main className="p-6 sm:p-8 space-y-6">
+        {isLoading && !data ? (
+          <div className="py-24 text-center text-slate-400 text-xs">
+            <Loader2 className="w-7 h-7 animate-spin mx-auto text-sky-600 mb-2" />
+            <p className="font-semibold text-slate-600">Đang tải dữ liệu...</p>
+          </div>
+        ) : data ? (
+          <>
+            {/* HÀNG 1: 4 THẺ KPI CÁ NHÂN (Cuộc Gọi Hôm Nay làm Anchor Deep Navy) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <KpiMetricCard
+                tone="navy"
+                label="CUỘC GỌI HÔM NAY"
+                value={data.kpis.todayCallsCount}
+                subtext="Cuộc gọi đã thực hiện trong ngày"
+              />
+
+              <KpiMetricCard
+                tone="sky"
+                label="CẦN GỌI HÔM NAY"
+                value={data.kpis.dueTodayCount}
+                subtext={`${data.kpis.followUpTodayCount} lịch hẹn • ${data.kpis.newAssignedCount} New`}
+              />
+
+              <KpiMetricCard
+                tone="rose"
+                onClick={() => navigate('/workspace/leads?sheet=FOLLOW_UP&schedule=OVERDUE')}
+                label="QUÁ HẠN LỊCH HẸN"
+                value={data.kpis.overdueCount}
+                subtext={<span className="text-rose-600 font-semibold">Bấm để xử lý ngay →</span>}
+              />
+
+              <KpiMetricCard
+                tone="emerald"
+                label="DEAL WON & DOANH THU"
+                value={`$${data.kpis.wonRevenue.toLocaleString()}`}
+                subtext={
+                  <span>
+                    <strong className="text-slate-800">{data.kpis.wonCount}</strong> hợp đồng đã chốt
+                  </span>
+                }
+              />
+            </div>
+
+            {/* HÀNG 2: NHỊP GỌI & CHỐT ĐƠN (7 CỘT) + PHÂN BỔ LEAD ĐANG GIỮ (5 CỘT) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <Card className="lg:col-span-7 rounded-2xl border-slate-200/90 shadow-xs bg-white">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-black text-slate-900">
+                    Nhịp Gọi & Lên Hot / Won Theo Ngày
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ChartContainer config={rhythmChartConfig} className="h-[260px] w-full">
+                    <ComposedChart
+                      data={data.dailyActivity}
+                      margin={{ top: 10, right: 12, left: 0, bottom: 4 }}
+                    >
+                      <CartesianGrid vertical={false} stroke="#f1f5f9" />
+                      <XAxis
+                        dataKey="label"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11, fill: '#64748b' }}
+                      />
+                      <ChartTooltip
+                        content={
+                          <ChartTooltipContent className="bg-white border-slate-200 shadow-lg rounded-xl text-slate-800" />
+                        }
+                      />
+                      <ChartLegend content={<ChartLegendContent />} />
+                      <Bar
+                        dataKey="calls"
+                        fill="#0284c7"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={32}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="hotOrWon"
+                        stroke="#10b981"
+                        strokeWidth={2.5}
+                        dot={{ r: 4, fill: '#10b981' }}
+                      />
+                    </ComposedChart>
+                  </ChartContainer>
+                </CardContent>
+              </Card>
+
+              <Card className="lg:col-span-5 rounded-2xl border-slate-200/90 shadow-xs bg-white">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-black text-slate-900">
+                    Phân Bổ Lead Đang Giữ
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ChartContainer config={statusChartConfig} className="h-[250px] w-full">
+                    <BarChart
+                      data={data.statusBreakdown}
+                      layout="vertical"
+                      margin={{ top: 4, right: 28, left: 4, bottom: 4 }}
+                    >
+                      <CartesianGrid horizontal={false} stroke="#f1f5f9" />
+                      <XAxis type="number" hide allowDecimals={false} />
+                      <YAxis
+                        dataKey="label"
+                        type="category"
+                        tickLine={false}
+                        axisLine={false}
+                        width={92}
+                        tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }}
+                      />
+                      <ChartTooltip
+                        content={
+                          <ChartTooltipContent className="bg-white border-slate-200 shadow-lg rounded-xl text-slate-800" />
+                        }
+                      />
+                      <Bar dataKey="count" radius={[0, 8, 8, 0]} barSize={20}>
+                        {data.statusBreakdown.map((entry) => (
+                          <Cell
+                            key={entry.status}
+                            fill={STATUS_BAR_COLORS[entry.status] || '#0284c7'}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ChartContainer>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* HÀNG 3: HÀNG ĐỢI GỌI ĐIỆN ƯU TIÊN TRONG NGÀY */}
+            <Card className="rounded-2xl border-slate-200/90 shadow-xs bg-white">
+              <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+                <CardTitle className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Phone className="w-4 h-4 text-sky-600" />
+                  <span>Hàng Đợi Gọi Ưu Tiên Hôm Nay</span>
+                  <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200">
+                    {data.callQueue.length}
+                  </Badge>
+                </CardTitle>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate('/workspace/leads')}
+                  className="rounded-xl border-slate-200 text-xs font-bold gap-1 shrink-0"
+                >
+                  <span>Mở toàn bộ Leads</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {data.callQueue.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400 italic">
+                    Tuyệt vời! Bạn đã xử lý hết lịch gọi ưu tiên hôm nay.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {data.callQueue.map((lead) => {
+                      const statusConf = LEAD_STATUS_CONFIG[lead.status] || LEAD_STATUS_CONFIG.NEW;
+                      const isOverdue = Boolean(
+                        lead.nextCallDate && lead.nextCallDate.slice(0, 10) < today
+                      );
+
+                      return (
+                        <div
+                          key={lead.id}
+                          className="py-3 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 rounded-xl transition-colors"
+                        >
+                          <div className="min-w-0 space-y-1 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-900 text-white">
+                                {lead.leadCustomId}
+                              </span>
+                              <span className="text-xs font-bold text-slate-900 truncate">
+                                {lead.restaurantName}
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] font-bold bg-white ${statusConf.borderClass} ${statusConf.textClass}`}
+                              >
+                                {statusConf.label}
+                              </Badge>
+                              {isOverdue && (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-rose-50 text-rose-600 border-rose-200 text-[10px]"
+                                >
+                                  Quá hạn ({lead.nextCallDate})
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
+                              <span className="font-mono font-semibold text-slate-700">
+                                {lead.hotline}
+                              </span>
+                              <span className="truncate max-w-md italic">
+                                {lead.latestNote || 'Chưa có ghi chú'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setSelectedLead(lead)}
+                            className="rounded-xl bg-[#071E3D] hover:bg-[#0B2D55] text-white text-xs font-bold gap-1.5 shrink-0 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Gọi & Note</span>
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        ) : null}
+      </main>
+
+      {/* Drawer Power Calling ngay tại Dashboard */}
+      <Sheet
+        open={Boolean(selectedLead)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedLead(null);
+        }}
+      >
+        <SheetContent
+          side="right"
+          className="w-full sm:max-w-[460px] p-0 border-l border-slate-200 overflow-hidden [&>button]:hidden"
+        >
+          <SheetTitle className="sr-only">Power Calling Workspace</SheetTitle>
+          {selectedLead && (
+            <LeadPowerWorkspace
+              variant="drawer"
+              lead={selectedLead}
+              onClose={() => setSelectedLead(null)}
+              onLeadSynced={(updatedLead) => {
+                setSelectedLead(updatedLead);
+                loadDashboard();
+              }}
+            />
+          )}
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+};
